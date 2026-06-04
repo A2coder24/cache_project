@@ -1,0 +1,29 @@
+# 编译产物
+build/
+*.o
+*.obj
+*.exe
+*.out
+main
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# 测试结果文件（您的测试图片）
+*.png
+*.jpg
+*.log
+
+# 系统文件
+.DS_Store
+Thumbs.db
