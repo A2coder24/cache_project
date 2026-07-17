@@ -19,10 +19,10 @@ namespace Cache {
 
         public:
             ArcCache(size_t capacity_) 
-            : capacity(capacity_ * 2)
-            , T1(std::make_unique<ArcLru>(capacity_))
+            : capacity(capacity_)
+            , T1(std::make_unique<ArcLru>(capacity_ / 2))
             , T1Ghost(std::make_unique<ArcLru>(capacity_))
-            , T2(std::make_unique<ArcLru>(capacity_))
+            , T2(std::make_unique<ArcLru>(capacity_ - T1->getCapacity()))
             , T2Ghost(std::make_unique<ArcLru>(capacity_)) {}
 
 
@@ -35,6 +35,22 @@ namespace Cache {
                 Value existValue{};
                 Key key{};
                 Value value{};
+
+                bool inT2 = T2->get(key_, existValue);
+                if(inT2) {
+                    // 节点在T2中, 更新节点
+                    T2->put(key_, value_);
+
+                    return;
+                }
+
+                bool inT2Ghost = T2Ghost->get(key_, existValue);
+                if(inT2Ghost) {
+                    inT2GhostAdjust(key_, value_);
+
+                    return;
+                }
+
                 bool inT1 = T1->get(key_, existValue);
                 if(inT1) {
                     inT1Adjust(key_, value_);
@@ -45,21 +61,6 @@ namespace Cache {
                 bool inT1Ghost = T1Ghost->get(key_, existValue);
                 if(inT1Ghost) {
                     inT1GhostAdjust(key_, value_);
-
-                    return;
-                }
-
-                bool inT2 = T2->get(key_, existValue);
-                if(inT2) {
-                    // 节点在T2中, 更新节点
-                    T2->put(key_, value_);
-
-                    return;
-                }
-                
-                bool inT2Ghost = T2Ghost->get(key_, existValue);
-                if(inT2Ghost) {
-                    inT2GhostAdjust(key_, value_);
 
                     return;
                 }
@@ -86,6 +87,19 @@ namespace Cache {
                 std::lock_guard<std::mutex> lock(mutex_);
                 Key key{};
                 Value value{};
+
+                bool inT2 = T2->get(key_, value_);
+                if(inT2) {
+                    return true;
+                }
+
+                bool inT2Ghost = T2Ghost->get(key_, value_);
+                if(inT2Ghost) {
+                    inT2GhostAdjust(key_, value_);
+
+                    return true;
+                }
+
                 bool inT1 = T1->get(key_, value_);
                 if(inT1) {
                     inT1Adjust(key_, value_);
@@ -99,20 +113,7 @@ namespace Cache {
 
                     return true;
                 }
-
-                bool inT2 = T2->get(key_, value_);
-                if(inT2) {
-                    return true;
-                }
                 
-                bool inT2Ghost = T2Ghost->get(key_, value_);
-                if(inT2Ghost) {
-                    inT2GhostAdjust(key_, value_);
-
-                    return true;
-                }
-
-
                 return false;
             }
         
@@ -122,9 +123,9 @@ namespace Cache {
                 Value value{};
 
                 if(T1->getCapacity() < capacity) {
-                    // 节点在T2Ghost中
-                    // 从T2Ghost中删除，减少T2容量，增加T1容量，最新节点插入到T1中
-                    T2Ghost->remove(key_);
+                    // 节点在T1Ghost中
+                    // 从T1Ghost中删除，减少T2容量，增加T1容量，最新节点插入到T2中
+                    T1Ghost->remove(key_);
 
                     // T2两种情况
                     // 1、不满
@@ -134,11 +135,15 @@ namespace Cache {
                         T2Ghost->put(key, value);
                     }
                     T2->decreaseCapacity();
-
                     T1->increaseCapacity();
-                    T1->put(key_, value_);
+
+                    if (T2->isFull()){
+                        T2->removeHead(key, value);
+                        T2Ghost->put(key, value);
+                    }
+                    T2->put(key_, value_);
                 } else {
-                    T2Ghost->remove(key_);
+                    T1Ghost->remove(key_);
 
                     T1->removeHead(key, value);
                     T1Ghost->put(key, value);
@@ -153,23 +158,20 @@ namespace Cache {
                 Value value{};
 
                 if(T2->getCapacity() < capacity) {
-                    // 节点在T1Ghost中
-                    // 从T1Ghost中删除，减少T1容量，增加T2容量，最新节点插入到T2中
-                    T1Ghost->remove(key_);
+                    // 节点在T2Ghost中
+                    // 从T2Ghost中删除，减少T1容量，增加T2容量，最新节点插入到T2中
+                    T2Ghost->remove(key_);
 
-                    // T1两种情况
-                    // 1、不满
-                    // 2、满，把T1头节点，插入T1Ghost
+                    T2->increaseCapacity();
+                    T2->put(key_, value_);
+
                     if(T1->isFull()) {
                         T1->removeHead(key, value);
                         T1Ghost->put(key, value);
                     }
                     T1->decreaseCapacity();
-
-                    T2->increaseCapacity();
-                    T2->put(key_, value_);
                 } else {
-                    T1Ghost->remove(key_);
+                    T2Ghost->remove(key_);
 
                     T2->removeHead(key, value);
                     T2Ghost->put(key, value);
